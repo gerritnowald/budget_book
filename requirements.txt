@@ -6,7 +6,7 @@ pyarrow
 plotly
 streamlit
 
-# categorization/categorizer_training.ipynb
+# src/categorization/categorizer_training.ipynb
 scikit-learn
 matplotlib
 joblib
