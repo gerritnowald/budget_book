@@ -7,7 +7,7 @@ The calculated final balance must match the statement's closing balance.
 import argparse
 import re
 import sys
-import os
+import subprocess
 import warnings
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -18,10 +18,18 @@ from pypdf import PdfReader
 from joblib import load
 import yaml
 
+SCRIPT_DIR = Path(__file__).resolve().parent
+
 # read settings from config file
-with open("config.ini", "r") as ymlfile:
+with open(SCRIPT_DIR / "config.ini", "r") as ymlfile:
     cfg = yaml.safe_load(ymlfile)
 clm = cfg['column names database']
+if (
+    isinstance(cfg["min confidence"], bool)
+    or not isinstance(cfg["min confidence"], int)
+    or not 0 <= cfg["min confidence"] <= 100
+):
+    raise ValueError("'min confidence' in config.ini must be an integer from 0 to 100")
 
 CSV_FIELDS = [clm["date"], clm["type"], clm["text"], clm["amount"], clm["category"], clm["balance"], "confidence"]
 
@@ -168,12 +176,12 @@ def categorize_transactions(transactions: pd.DataFrame) -> None:
     model_input[clm["amount"]] = model_input[clm["amount"]].astype(float)
 
     # predict categories based on confidence scores
-    classifier = load(cfg["categorizer file"] + ".joblib")
+    classifier = load(SCRIPT_DIR / (cfg["categorizer file"] + ".joblib"))
     probabilities = np.round(classifier.predict_proba(model_input) * 100)   # ndarray of shape (n_samples, n_classes)
     max_indices   = np.argmax(probabilities, axis=1)
     transactions[clm["category"]] = classifier.classes_[max_indices]
     transactions["confidence"]    = probabilities[np.arange(probabilities.shape[0]), max_indices].astype(int)
-    transactions.loc[transactions["confidence"] < 50, clm["category"]] = "Unbekannt"
+    transactions.loc[transactions["confidence"] < cfg["min confidence"], clm["category"]] = cfg["category names"]["unknown"]
 
 # -----------------------------------------------------------------------------------
 # write transactions to CSV
@@ -259,7 +267,7 @@ def main() -> int:
         "-d",
         "--database",
         type=Path,
-        default=Path("Umsaetze_DONT_SORT.csv"),
+        default=SCRIPT_DIR / (cfg["CSV filenames"]["database"] + ".csv"),
         help="Existing transaction database CSV to append to",
     )
     args = parser.parse_args()
@@ -305,7 +313,16 @@ def main() -> int:
 
     # open transaction editor
     print('start transaction editor')
-    os.system(f"python transaction_editor.py -r {total_transactions - 1}")
+    subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT_DIR / "transaction_editor.py"),
+            "-r",
+            str(total_transactions - 1),
+        ],
+        cwd=SCRIPT_DIR,
+        check=True,
+    )
 
     return 0
 

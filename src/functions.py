@@ -3,65 +3,81 @@
 @author: Gerrit Nowald
 """
 
+import hashlib
 import re
 from itertools import combinations
+from pathlib import Path
 
 from rapidfuzz import fuzz
 from rapidfuzz.distance import Levenshtein
 
 import numpy as np
 import pandas as pd
+import yaml
 
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.feature_extraction.text import CountVectorizer
 from sklearn.utils.validation import check_is_fitted
 
 
-def get_sum_cat_month(transactions, clm):
-    """creates a table of spendings per month and category"""
-
-    # group by month and category
-    sum_cat_month = ( transactions
-        .groupby([ clm['category'] ,
-            pd.Grouper(key=clm['date'], freq='ME') ])[clm['amount']]
-        .sum().unstack(level=0, fill_value=0).T )
-    
-    # prettier column titles
-    sum_cat_month.columns = sum_cat_month.columns.strftime('%Y-%m')
-
-    # split categories into a MultiIndex
-    sum_cat_month[ [ clm['category'] , clm['cat_fine'] ] ] = sum_cat_month.index.to_series().str.split('/', expand=True).fillna('')
-    sum_cat_month = sum_cat_month.set_index([ clm['category'] , clm['cat_fine'] ])
-    
-
-    # dataframes for plots
-    df_sunburst = sum_cat_month.sum(axis=1)
-    df_sunburst.name = clm['sum']
-    df_sunburst = df_sunburst[ df_sunburst < 0].abs().reset_index()
-
-    df_plot_rough = sum_cat_month.groupby(level=0).sum().T
-
-    
-    # additional rows
-    balance = sum_cat_month.sum()
-    sum_cat_month.loc[(clm['expenses'  ], ''), :] = sum_cat_month[sum_cat_month < 0].sum()
-    sum_cat_month.loc[(clm['sum'       ], ''), :] = balance
-
-    
-    # dataframe for plots
-    df_plot_fine = sum_cat_month.T
+DASHBOARD_DATA_SCHEMA_VERSION = 2
 
 
-    # additional columns
-    sum_cat_month[clm['sum']] = sum_cat_month.sum(axis=1)   # sum per category
-    sum_cat_month[clm['mean_month']] = (sum_cat_month.iloc[:,:-2].sum(axis=1)  / 
-            ( sum_cat_month.shape[1] - 2 )).round(2)  # mean/month (excluding current month)
+def get_dashboard_input_fingerprint(config_path=None):
+    """Return content hashes used to determine whether dashboard data is current."""
+    config_path = Path(config_path) if config_path is not None else Path(__file__).with_name("config.ini")
+    config_path = config_path.resolve()
+
+    config_bytes = config_path.read_bytes()
+    cfg = yaml.safe_load(config_bytes)
+    transactions_path = config_path.parent / (cfg["CSV filenames"]["database"] + ".csv")
+
+    def sha256_file(path):
+        digest = hashlib.sha256()
+        with path.open("rb") as file:
+            for chunk in iter(lambda: file.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    return {
+        "schema_version": DASHBOARD_DATA_SCHEMA_VERSION,
+        "config_sha256": hashlib.sha256(config_bytes).hexdigest(),
+        "source_csv": transactions_path.name,
+        "source_csv_sha256": sha256_file(transactions_path),
+    }
 
 
-    # sum_cat_month = sum_cat_month.sort_index()  # by category
-    # sum_cat_month = sum_cat_month.sort_values(clm['sum'], ascending=False)  # by sum
-        
-    return sum_cat_month, df_plot_fine, df_plot_rough, df_sunburst
+def load_transactions(config_path=None):
+    """Load configured transactions and retain the configured number of months."""
+    config_path = Path(config_path) if config_path is not None else Path(__file__).with_name("config.ini")
+
+    with config_path.open("r") as config_file:
+        cfg = yaml.safe_load(config_file)
+    clm = cfg["column names database"] | cfg["category names"] | cfg["names result table"]
+    months_to_include = cfg.get("analysis months", 12)
+    if (
+        isinstance(months_to_include, bool)
+        or not isinstance(months_to_include, int)
+        or months_to_include <= 0
+    ):
+        raise ValueError("'analysis months' must be a positive integer in config.ini")
+
+    transactions_path = config_path.parent / (cfg["CSV filenames"]["database"] + ".csv")
+    transactions = pd.read_csv(
+        transactions_path,
+        encoding="ISO-8859-1",
+        parse_dates=[clm["date"]],
+        date_format=cfg["date format"],
+    )
+
+    if transactions.empty or transactions[clm["date"]].notna().sum() == 0:
+        raise ValueError(f"No valid transactions found in {transactions_path}")
+
+    latest_month = transactions[clm["date"]].max().to_period("M")
+    start_date = (latest_month - (months_to_include - 1)).start_time
+    transactions = transactions[transactions[clm["date"]] >= start_date]
+
+    return cfg, clm, transactions
 
 
 class CleanTexts(BaseEstimator, TransformerMixin):

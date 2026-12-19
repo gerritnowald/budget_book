@@ -1,15 +1,20 @@
 # introduction
 
-![](https://raw.githubusercontent.com/gerritnowald/budget_book/main/sunburst.webp)
+Banking transactions are stored into a csv database, categorized and analyzed using an interactive dashboard.  
+The dashboard provides KPI cards, an interactive sunburst chart, a category-by-month table, a monthly bar chart and filtered transaction details.
 
-Banking transactions are saved into a csv database and then analyzed for a given timeframe.
+![](https://raw.githubusercontent.com/gerritnowald/budget_book/main/dashboard_screenshot.png)
 
-Two scripts are used to manage the banking transactions:
-- `transaction_importer` downloads new transactions using the *comdirect bank* API and appends them to the database. They are categorized based on their description text using Machine Learning.
-- `transaction_editor` is a console user interface to modify transactions, which is faster to use than Excel.  
+Two independent scripts are used to manage the banking transactions:
+- `transaction_importer` imports new transactions into the database (*comdirect bank*, *Norisbank* or from csv file).  
+They are categorized based on their description text using Machine Learning.
+- `transaction_editor` is a console user interface to modify transactions, most importantly to correct wrong categories.  
 
-The transactions are analyzed in a Jupyter notebook, see this example:  
-https://github.com/gerritnowald/budget_book/blob/main/src/analysis.ipynb
+The interactive dashboard is displayed in the browser using:
+```
+python -m streamlit run src/dashboard.py
+```
+On Windows, `show_dashboard.bat` starts the Streamlit dashboard.
 
 # disclaimer
 
@@ -26,7 +31,7 @@ This is not a professional and easy to use budget planer and requires some progr
   * [managing banking transactions](#managing-banking-transactions)
     + [import & categorization](#import---categorization)
     + [console user interface](#console-user-interface)
-  * [spendings report](#spendings-report)
+    + [generate dashboard data](#generate-dashboard-data)
   * [backup](#backup)
 - [dependencies](#dependencies)
 - [contributions](#contributions)
@@ -48,15 +53,15 @@ The minimal required columns are
 - amount
 - description
 
-As an example for transactions, see  
-https://github.com/gerritnowald/budget_book/blob/main/src/transactions.csv  
+As an example for transactions, see
+https://github.com/gerritnowald/budget_book/blob/main/src/data/transactions.csv
 (only placeholder for description text)
 
 ## account balance
 
 The account balance over time has to calculated **once** using
 ```
-calculate_balance FINAL_BALANCE
+python calculate_balance FINAL_BALANCE
 ```
 For Windows, the batch script `start_calculate_balance.bat` can be used (the final balance has to be set in the file).
 
@@ -64,13 +69,13 @@ For Windows, the batch script `start_calculate_balance.bat` can be used (the fin
 
 The transactions have to be categorized for detailed analysis.  
 Two layers of categories can be used, separated with / (e.g. *living expenses/groceries*).  
-This has to be done manually in the beginning, e.g. using Excel.  
+This has to be done manually in the beginning, e.g. using a spreadsheet software.  
 Later, Machine Learning is used to automatically categorize new transactions.
 
-Use `categorizer_training.ipynb` to train a machine learning model on your transactions with your categories, see also this blog post:  
+Use `src/categorization/categorizer_training.ipynb` to train a machine learning model on your transactions with your categories, see also this blog post:
 https://gerritnowald.wordpress.com/2025/12/16/revisiting-categorization-of-banking-transactions/  
-A list of all currently used categories is automatically saved as `categories.csv`.  
-My current model `categorizer.joblib` is also provided, but it will use my categories.
+A list of all currently used categories is stored in `src/categorization/categories.csv`.
+My current model `src/categorization/categorizer.joblib` is also provided, but it will use my categories.
 
 ## comdirect API
 
@@ -83,39 +88,40 @@ For the API import for the German *comdirect bank*, the user has to [register](h
 
 ## managing banking transactions
 
-New transactions are merged to the database & categorized using two standalone scripts running in batch mode.  
-They can be used independently or in sequence, the latter by calling `start_transaction_importer.bat`.
+New transactions are merged to the database & categorized using two standalone scripts.  
+They can be used independently or in sequence (e.g. by calling `start_transaction_importer.bat`).
 
 ### import & categorization
 
 New transactions are appended to the database using
 ```
-transaction_importer
+python transaction_importer
 ```
 which is using the *comdirect bank* API.  
 New transactions are downloaded based on the last date in the database. Some overlap is considered and removed using a merge to make the import more robust.  
 Also the balance over time is updated.  
-
-Alternatively, they can also be read from an exported csv file.  
-A code example is provided in `test_import_transactions.ipynb`, which can be adapted in the interactive Jupyter environment.  
-The final code can then be inserted into the function `def transactions_CSV()` in `transaction_importer.py`.
+**This import functionality is no longer actively maintained.**
 
 For the German *Norisbank*, bank transactions can be downloaded on a monthly basis as pdf bank report.  
 The report can be parsed using
 ```
-transaction_importer_Norisbank -p [PDF ...]
+python transaction_importer_Norisbank -p [PDF ...]
 ```
 for a specific pdf report. Omitting the arguments parses all pdf reports in the current folder.
 
 The transactions are categorized based on their description text using Machine Learning, see also this blog post:  
 https://gerritnowald.wordpress.com/2023/04/05/categorize-banking-transactions-with-machine-learning/  
 
+Alternatively, they can also be read from an exported csv file.  
+A code example is provided in `test_import_transactions.ipynb`, which can be adapted in the interactive Jupyter environment.  
+The final code can then be inserted into the function `def transactions_CSV()` in `transaction_importer.py`.
+
 ### console user interface
 
 Since the accuracy of the categoriziation is not perfect, wrong categories should be corrected.  
 For this, a console user interface is available, which can be run with
 ```
-transaction_editor
+python transaction_editor
 ```
 see also this blog post:  
 https://gerritnowald.wordpress.com/2024/02/26/creating-a-command-line-interface-with-python/
@@ -125,13 +131,13 @@ It can also be used to split transactions, e.g. for cash withdrawal at the super
 The console user interface is automatically run after `transaction_importer`.  
 The pre-selected line highlights the last previously appended transaction.
 
-## spendings report
+### generate dashboard data
 
-The spendings report can be updated by running `analysis.ipynb`.  
-Reports for different time frames can be generated by filtering the database.  
-It is recommended to export the notebook (e.g. as html or pdf) regularly (e.g. yearly) for later reference.  
-See also this blog post: https://gerritnowald.wordpress.com/2023/02/23/managing-spending-with-python-pandas/
-
+The dashboard reads precomputed Parquet files in `src/data/dashboard`, which are generated using 
+```
+python prepare_dashboard_data.py
+```
+Saving transactions in `transaction_editor.py` also regenerates the dashboard data.
 
 ## backup
 
@@ -144,15 +150,19 @@ If an online repo is used, it is **strongly** recommended to make it private and
 # dependencies
 
 - Pandas
+- Streamlit (for the dashboard)
 - plotly (for sunburst diagram)
 - sklearn (for ML categorization)
 - curses (for console user interface)
+- pypdf (for PDF bank statements)
+- PyArrow (for precomputed dashboard data)
+- rapidfuzz (for text normalization)
 
 On Windows, use `install_dependencies.bat` to install the required packages.
 
 # contributions
 
-Contributions are welcome, especially regarding APIs for additional banks.
+Contributions are welcome, especially regarding import functionalities for additional banks.
 
 # history
 

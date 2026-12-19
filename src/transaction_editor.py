@@ -9,9 +9,16 @@ import pandas as pd
 import numpy as np
 
 import argparse
+import subprocess
+import sys
+from pathlib import Path
+
 import yaml
 from joblib import load
 import re
+
+
+SCRIPT_DIR = Path(__file__).resolve().parent
 
 
 def save_transactions_to_csv(transactions, clm, cfg):
@@ -27,7 +34,8 @@ def save_transactions_to_csv(transactions, clm, cfg):
         transactions[clm['type']] = transactions[clm['type']].replace(to_replace = "nan", value = "")
     except:
         pass
-    transactions.to_csv(cfg['CSV filenames']['database'] + '.csv', encoding = "ISO-8859-1", index=0)
+    database_path = SCRIPT_DIR / (cfg['CSV filenames']['database'] + '.csv')
+    transactions.to_csv(database_path, encoding = "ISO-8859-1", index=0)
     print('finished saving transactions to database')
 
 
@@ -44,20 +52,22 @@ def main(stdscr):
     # load 
 
     # config file
-    with open("config.ini", "r") as ymlfile:
+    with open(SCRIPT_DIR / "config.ini", "r") as ymlfile:
         cfg = yaml.safe_load(ymlfile)
     clm = cfg['column names database']
 
     # database
-    df = pd.read_csv(cfg['CSV filenames']['database']  + '.csv', encoding = "ISO-8859-1")
+    database_path = SCRIPT_DIR / (cfg['CSV filenames']['database'] + '.csv')
+    df = pd.read_csv(database_path, encoding = "ISO-8859-1")
 
     # classifier pipeline
     Nsuggest = 3    # number of category suggestions
     try:
-        classifier = load(cfg['categorizer file'] + '.joblib')
+        classifier = load(SCRIPT_DIR / (cfg['categorizer file'] + '.joblib'))
         suggestions = True
     except:
-        with open(cfg['CSV filenames']['categories']  + '.csv', 'r') as file:
+        categories_path = SCRIPT_DIR / (cfg['CSV filenames']['categories'] + '.csv')
+        with open(categories_path, 'r') as file:
             categories = file.read().split('\n')[:-1]
         suggestions = False
     
@@ -102,6 +112,7 @@ def main(stdscr):
     top_row      = min( max( current_row , 0) , last_row + 1 - y_entries )  # first printed row
     
     change = False   # only save if data changed
+    saved = False
     offset = 0       # horizontal offset for text scrolling
     
     while True:
@@ -112,7 +123,8 @@ def main(stdscr):
         for i, (_, row) in enumerate(df.iloc[top_row : top_row + y_entries].iterrows()):
             # description text
             text = row[clm['text']]
-            text = re.sub(r'\d+', '' , text)    # Remove all numbers
+            text = '' if pd.isna(text) else str(text)
+            text = re.sub(r'\d+', '', text)    # Remove all numbers
             if top_row + i == current_row:
                 attr = curses.color_pair(1)
                 max_offset = max([len(text) - x_text, 0])   # > 0
@@ -267,11 +279,22 @@ def main(stdscr):
         elif key == 113:  # ASCII value of q key
             if change:  # save database
                 save_transactions_to_csv(df, clm, cfg)
+                saved = True
             break
         
         # quit without save
         elif key == 27:  # ASCII value of Escape key
             break
 
+    return saved
 
-curses.wrapper(main)
+
+if __name__ == "__main__":
+    if curses.wrapper(main):
+        prepare_script = SCRIPT_DIR / "prepare_dashboard_data.py"
+        config_path = SCRIPT_DIR / "config.ini"
+        subprocess.run(
+            [sys.executable, str(prepare_script), "--config", str(config_path)],
+            cwd=str(prepare_script.parent),
+            check=True,
+        )

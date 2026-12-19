@@ -4,6 +4,7 @@
 """
 
 import pandas as pd
+from pathlib import Path
 
 import argparse
 import yaml
@@ -14,11 +15,12 @@ import yaml
 parser = argparse.ArgumentParser(description="update balance over time")
 parser.add_argument("balance", type=float, help="final balance")
 args = parser.parse_args()
+SCRIPT_DIR = Path(__file__).resolve().parent
 
 #------------------------------------------------------------------------------
 # read settings from config file
 
-with open("config.ini", "r") as ymlfile:
+with open(SCRIPT_DIR / "config.ini", "r") as ymlfile:
     cfg = yaml.safe_load(ymlfile)
 
 clm = cfg['column names database']
@@ -26,7 +28,8 @@ clm = cfg['column names database']
 #------------------------------------------------------------------------------
 # load data
 
-transactions = pd.read_csv( cfg['CSV filenames']['database'] + '.csv', encoding = 'ISO-8859-1', 
+database_path = SCRIPT_DIR / (cfg['CSV filenames']['database'] + '.csv')
+transactions = pd.read_csv(database_path, encoding = 'ISO-8859-1',
         parse_dates=[clm['date']], date_format=cfg['date format'] )
 
 # ensure necessary columns exist
@@ -59,4 +62,4 @@ transactions = transactions[[clm['date'], clm['type'], clm['text'], clm['amount'
 
 transactions[clm['date']] = transactions[clm['date']].dt.strftime(cfg['date format'])
 transactions = transactions.astype(str).replace(to_replace = r"\.0+$", value = "", regex = True)     # remove trailing zeros
-transactions.to_csv(cfg['CSV filenames']['database'] + '.csv', encoding = "ISO-8859-1", index=0)
+transactions.to_csv(database_path, encoding = "ISO-8859-1", index=0)

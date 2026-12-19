@@ -5,11 +5,14 @@ The account balance is also updated."""
 
 import pandas as pd
 import yaml
+from pathlib import Path
+
+SCRIPT_DIR = Path(__file__).resolve().parent
 
 # -----------------------------------------------------------------------------------
 # read settings from config file
 
-with open("config.ini", "r") as ymlfile:
+with open(SCRIPT_DIR / "config.ini", "r") as ymlfile:
     cfg = yaml.safe_load(ymlfile)
 
 clm  = cfg['column names database']
@@ -21,7 +24,14 @@ wait = cfg['tan time']
 
 def transactions_CSV(clm,cfg):
 
-    transactions_new = pd.read_csv( cfg['CSV filenames']['bank export'] + '.csv', encoding = 'ISO-8859-1', sep =';', decimal=',', thousands='.', header=3 )
+    transactions_new = pd.read_csv(
+        SCRIPT_DIR / (cfg['CSV filenames']['bank export'] + '.csv'),
+        encoding='ISO-8859-1',
+        sep=';',
+        decimal=',',
+        thousands='.',
+        header=3,
+    )
 
     transactions_new = transactions_new.dropna(how='all', axis=1)   # removes all empty columns
 
@@ -63,7 +73,8 @@ def callback_tan_push():
 
 def authenticate_api():
     # oauth procedure copied from https://github.com/keisentraut/python-comdirect-api
-    config = json.loads(open("config_comdirectAPI.json", "r").read())
+    with open(SCRIPT_DIR / "config_comdirectAPI.json", "r") as config_file:
+        config = json.load(config_file)
 
     # POST /oauth/token
     response = requests.post(
@@ -270,7 +281,8 @@ def main():
     # transaction database
 
     # database
-    transactions = pd.read_csv( cfg['CSV filenames']['database'] + '.csv', encoding = 'ISO-8859-1', 
+    database_path = SCRIPT_DIR / (cfg['CSV filenames']['database'] + '.csv')
+    transactions = pd.read_csv(database_path, encoding = 'ISO-8859-1',
         parse_dates=[clm['date']], date_format=cfg['date format'] )
     print('finished loading transaction database')
     
@@ -310,7 +322,7 @@ def main():
     # -----------------------------------------------------------------------------------
     # load classifier pipeline
 
-    classifier = load(cfg['categorizer file'] + '.joblib')
+    classifier = load(SCRIPT_DIR / (cfg['categorizer file'] + '.joblib'))
 
     # -----------------------------------------------------------------------------------
     # classify new transactions
@@ -331,7 +343,7 @@ def main():
 
     transactions_new[clm['date']] = transactions_new[clm['date']].dt.strftime(cfg['date format'])
     transactions_new = transactions_new.astype(str).replace(to_replace = r"\.0+$", value = "", regex = True)     # remove trailing zeros
-    transactions_new.to_csv(cfg['CSV filenames']['database'] + '.csv', mode='a', header=False, index=False, encoding = "ISO-8859-1")
+    transactions_new.to_csv(database_path, mode='a', header=False, index=False, encoding = "ISO-8859-1")
 
     print(f'new transactions appended to database')
 
@@ -340,10 +352,10 @@ def main():
 
     print('start transaction editor')
 
-    if getattr(sys, 'frozen', False) and hasattr(sys, '_MEIPASS'):
-        os.system(f"transaction_editor.exe -r {transactions_new.shape[0] - 1}")
-    elif getattr(sys, 'frozen', True):
-        os.system(f"python transaction_editor.py -r {transactions_new.shape[0] - 1}")
+    os.system(
+        f'"{sys.executable}" "{SCRIPT_DIR / "transaction_editor.py"}" '
+        f'-r {transactions_new.shape[0] - 1}'
+    )
 
 if __name__ == "__main__":
     main()
