@@ -51,8 +51,8 @@ The minimal required columns are
 - amount
 - description
 
-As an example for transactions, see  
-https://github.com/gerritnowald/budget_book/blob/main/src/transactions.csv  
+As an example for transactions, see
+https://github.com/gerritnowald/budget_book/blob/main/src/data/transactions.csv
 (only placeholder for description text)
 
 ## account balance
