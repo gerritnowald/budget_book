@@ -1,19 +1,15 @@
 pandas
 pyyaml
-
-# analyse.ipynb
-matplotlib
+pyarrow
 plotly
-kaleido
+streamlit
+requests
+joblib
+rapidfuzz
+scikit-learn
+pypdf==5.4.0
+windows-curses
+matplotlib
 nbformat
 voila
-
-# categorizer_training.ipynb
-scikit-learn
-rapidfuzz
-
-# transaction_importer.py
-requests
-
-# transaction_editor.py
-windows-curses
+kaleido
