@@ -19,6 +19,7 @@ from joblib import load
 import yaml
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPT_DIR / "categorization"))
 
 # read settings from config file
 with open(SCRIPT_DIR / "config.ini", "r") as ymlfile:
