@@ -218,6 +218,9 @@ def monthly_category_chart_data(
     selected_subcategory=None,
     negative_only=False,
     excluded_category=None,
+    category_label=None,
+    subcategory_label=None,
+    amount_label=None,
 ):
     chart_categories = category_data.loc[
         category_data["category"].isin(top_categories)
@@ -229,7 +232,7 @@ def monthly_category_chart_data(
 
     if selected_category is None:
         group_column = "category"
-        chart_label = "Category"
+        chart_label = category_label
     elif selected_subcategory is not None:
         chart_categories = chart_categories.loc[
             chart_categories["category"].eq(selected_category)
@@ -237,7 +240,7 @@ def monthly_category_chart_data(
         ].copy()
         chart_categories["chart_category"] = selected_subcategory
         group_column = "chart_category"
-        chart_label = "Subcategory"
+        chart_label = subcategory_label
     else:
         chart_categories = chart_categories.loc[
             chart_categories["category"].eq(selected_category)
@@ -248,10 +251,10 @@ def monthly_category_chart_data(
             .replace("", selected_category)
         )
         group_column = "chart_category"
-        chart_label = "Subcategory"
+        chart_label = subcategory_label
 
     if chart_categories.empty:
-        return pd.DataFrame(columns=["Month", chart_label, "Amount"])
+        return pd.DataFrame(columns=["Month", chart_label, amount_label])
 
     monthly_totals = (
         chart_categories.groupby(group_column, as_index=False)[month_columns]
@@ -264,18 +267,18 @@ def monthly_category_chart_data(
         )
         .rename(columns={group_column: chart_label})
     )
-    monthly_totals["Amount"] = monthly_totals["amount"]
+    monthly_totals[amount_label] = monthly_totals["amount"]
     if negative_only:
-        monthly_totals = monthly_totals.loc[monthly_totals["Amount"] < 0]
-    return monthly_totals[["Month", chart_label, "Amount"]]
+        monthly_totals = monthly_totals.loc[monthly_totals[amount_label] < 0]
+    return monthly_totals[["Month", chart_label, amount_label]]
 
 
-def monthly_sum_chart_data(summary, month_columns, sum_label):
+def monthly_sum_chart_data(summary, month_columns, sum_label, category_label, amount_label):
     return pd.DataFrame(
         {
             "Month": month_columns,
-            "Category": sum_label,
-            "Amount": summary[month_columns].to_numpy(),
+            category_label: sum_label,
+            amount_label: summary[month_columns].to_numpy(),
         }
     )
 
@@ -333,9 +336,10 @@ st.session_state.setdefault(
 )
 
 names = config["names result table"]
-income = summary_row(category_data, names["income_rs"], "income")
-expenses = summary_row(category_data, names["expenses"], "expenses")
-savings = summary_row(category_data, names["savings_rs"], "savings")
+clm = config["column names database"]
+income = summary_row(category_data, names["income_rs"], config["category names"]["income"])
+expenses = summary_row(category_data, names["expenses"], names["expenses"])
+savings = summary_row(category_data, names["savings_rs"], config["category names"]["savings"])
 total = summary_row(category_data, names["sum"], "sum")
 
 st.title("Budget overview")
@@ -343,16 +347,16 @@ st.caption(f"Period: {month_columns[0]} to {month_columns[-1]}")
 
 metric_columns = st.columns(4)
 with metric_columns[0]:
-    st.metric("Income / month", f"{income['monthly_average']:,.0f} €")
+    st.metric(f"{names['income_rs']} / month", f"{income['monthly_average']:,.0f} €")
 with metric_columns[1]:
-    st.metric("Expenses / month", f"{abs(expenses['monthly_average']):,.0f} €")
+    st.metric(f"{names['expenses']} / month", f"{abs(expenses['monthly_average']):,.0f} €")
 with metric_columns[2]:
-    st.metric("Savings / month", f"{abs(savings['monthly_average']):,.0f} €")
+    st.metric(f"{names['savings_rs']} / month", f"{abs(savings['monthly_average']):,.0f} €")
 with metric_columns[3]:
     income_total = float(income["total"])
     if income_total == 0:
         st.metric("Savings rate", "N/A")
-        st.caption("No income in the selected period.")
+        st.caption(f"No {config['category names']['income']} in the selected period.")
     else:
         savings_rate = abs(float(savings["total"])) / income_total * 100
         st.metric("Savings rate", f"{savings_rate:.0f} %")
@@ -360,14 +364,14 @@ with metric_columns[3]:
 sunburst_column, table_column = st.columns([1, 1.2], gap="medium")
 
 with sunburst_column:
-    st.subheader("Expenses by category")
+    st.subheader(f"{names['expenses']} by {clm['category']}")
     figure = px.sunburst(
         sunburst_data,
         path=["category", "subcategory"],
         values="value",
         labels={
-            "category": "Category",
-            "subcategory": "Type",
+            "category": clm["category"],
+            "subcategory": names["cat_fine"],
             "value": "Average per month",
         },
     )
@@ -435,7 +439,7 @@ with sunburst_column:
     selected_category = st.session_state.get("sunburst_selected_category")
 
 with table_column:
-    st.subheader("Category per month")
+    st.subheader(f"{clm['category'].capitalize()} per month")
     table_labels = {
         "category": config["column names database"]["category"],
         "subcategory": names["cat_fine"],
@@ -560,7 +564,7 @@ filtered_transactions = filter_dashboard_transactions(
 )
 if active_filter["category"] is None and active_filter.get("negative_only", False):
     transaction_caption = (
-        "Only negative transactions outside the savings category "
+        f"Only negative transactions outside the {config['category names']['savings']} category "
         "in the selected period."
     )
     if active_filter["month"]:
@@ -583,20 +587,26 @@ with monthly_chart_column:
     chart_mode = st.session_state["monthly_chart_mode"]
     if chart_mode == "sum":
         st.subheader(f"{names['sum']} per month")
-        chart_label = "Category"
-        chart_data = monthly_sum_chart_data(total, month_columns, names["sum"])
+        chart_label = clm["category"]
+        chart_data = monthly_sum_chart_data(
+            total,
+            month_columns,
+            names["sum"],
+            clm["category"],
+            clm["amount"],
+        )
     else:
         chart_category = active_filter["category"] or selected_category
         chart_subcategory = active_filter["subcategory"]
         if chart_category is None:
-            st.subheader("Expenses per month by category")
-            chart_label = "Category"
+            st.subheader(f"{names['expenses']} per month by {clm['category']}")
+            chart_label = clm["category"]
         elif chart_subcategory is not None:
             st.subheader(f"{chart_category} / {chart_subcategory} per month")
-            chart_label = "Subcategory"
+            chart_label = names["cat_fine"]
         else:
             st.subheader(f"{chart_category} per month by subcategory")
-            chart_label = "Subcategory"
+            chart_label = names["cat_fine"]
 
         chart_data = monthly_category_chart_data(
             category_data,
@@ -610,19 +620,22 @@ with monthly_chart_column:
                 if chart_mode == "expenses"
                 else None
             ),
+            clm["category"],
+            names["cat_fine"],
+            clm["amount"],
         )
     if chart_data.empty:
-        st.info("No monthly expenses are available for this selection.")
+        st.info(f"No monthly {names['expenses'].lower()} are available for this selection.")
     else:
         monthly_figure = px.bar(
             chart_data,
             x="Month",
-            y="Amount",
+            y=clm["amount"],
             color=chart_label,
             barmode="relative",
             labels={
                 "Month": "Month",
-                "Amount": "Amount (€)",
+                clm["amount"]: f"{clm['amount']} (€)",
                 chart_label: chart_label,
             },
             category_orders={"Month": month_columns},
@@ -639,7 +652,8 @@ with monthly_chart_column:
             width="stretch",
             alt=(
                 f"Monthly amounts by {chart_label.lower()}, "
-                "with income positive and expenses negative"
+                f"with {config['category names']['income']} positive "
+                f"and {names['expenses'].lower()} negative"
             ),
         )
 
@@ -653,30 +667,33 @@ with transaction_column:
             ["date", "description", "amount", "category"]
         ].rename(
             columns={
-                "date": "Date",
-                "description": "Description",
-                "amount": "Amount",
-                "category": "Category",
+                "date": clm["date"],
+                "description": clm["text"],
+                "amount": clm["amount"],
+                "category": clm["category"],
             }
         )
-        transaction_display["Date"] = pd.to_datetime(transaction_display["Date"])
-        transaction_display["Category"] = transaction_display["Category"].fillna("")
+        transaction_display[clm["date"]] = pd.to_datetime(transaction_display[clm["date"]])
+        transaction_display[clm["category"]] = transaction_display[clm["category"]].fillna("")
         st.dataframe(
             transaction_display,
             hide_index=True,
             height="auto",
             width="stretch",
             column_config={
-                "Date": st.column_config.DateColumn(
+                clm["date"]: st.column_config.DateColumn(
                     width=85,
                     format="DD.MM.YYYY",
                 ),
-                "Description": st.column_config.TextColumn(width=400),
-                "Amount": st.column_config.NumberColumn(
+                clm["text"]: st.column_config.TextColumn(width=400),
+                clm["amount"]: st.column_config.NumberColumn(
                     width=100,
                     format="%,.2f €",
                 ),
-                "Category": st.column_config.TextColumn(width=110),
+                clm["category"]: st.column_config.TextColumn(width=110),
             },
-            alt="Transaction table with date, description, amount and category",
+            alt=(
+                f"Transaction table with {clm['date']}, {clm['text']}, "
+                f"{clm['amount']} and {clm['category']}"
+            ),
         )
