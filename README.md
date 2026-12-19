@@ -1,9 +1,9 @@
 # introduction
 
-![](https://raw.githubusercontent.com/gerritnowald/budget_book/main/sunburst.webp)
-
 Banking transactions are stored into a csv database, categorized and analyzed using an interactive dashboard.  
 The dashboard provides KPI cards, an interactive sunburst chart, a category-by-month table, a monthly bar chart and filtered transaction details.
+
+![](https://raw.githubusercontent.com/gerritnowald/budget_book/main/dashboard_screenshot.png)
 
 Two independent scripts are used to manage the banking transactions:
 - `transaction_importer` imports new transactions into the database (*comdirect bank*, *Norisbank* or from csv file).  
