@@ -1,15 +1,20 @@
 pandas
 pyyaml
 pyarrow
+
+# dashboard.py
 plotly
 streamlit
-requests
-joblib
-rapidfuzz
+
+# categorization/categorizer_training.ipynb
 scikit-learn
-pypdf==5.4.0
-windows-curses
 matplotlib
-nbformat
-voila
-kaleido
+joblib
+
+# transaction_importer.py
+requests
+pypdf==5.4.0
+
+# transaction_editor.py
+windows-curses
+rapidfuzz
