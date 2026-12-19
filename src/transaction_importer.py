@@ -6,8 +6,10 @@ The account balance is also updated."""
 import pandas as pd
 import yaml
 from pathlib import Path
+import sys
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPT_DIR / "categorization"))
 
 # -----------------------------------------------------------------------------------
 # read settings from config file
@@ -17,6 +19,13 @@ with open(SCRIPT_DIR / "config.ini", "r") as ymlfile:
 
 clm  = cfg['column names database']
 wait = cfg['tan time']
+
+if (
+    isinstance(cfg["min confidence"], bool)
+    or not isinstance(cfg["min confidence"], int)
+    or not 0 <= cfg["min confidence"] <= 100
+):
+    raise ValueError("'min confidence' in config.ini must be an integer from 0 to 100")
 
 # -----------------------------------------------------------------------------------
 # transaction import via CSV
@@ -270,10 +279,34 @@ def transactions_API_comdirect(clm, startDate):
 # transaction importer
 
 from joblib import load
-import sys
 import os
 
 import numpy as np
+
+def categorize_transactions(transactions):
+    """Assign categories and confidence scores using the configured classifier."""
+    if transactions.empty:
+        transactions[clm["category"]] = pd.Series(dtype="object")
+        transactions["confidence"] = pd.Series(dtype="int64")
+        return
+
+    model_input = transactions[
+        [clm["date"], clm["type"], clm["text"], clm["amount"]]
+    ].copy()
+    model_input[clm["date"]] = pd.to_datetime(model_input[clm["date"]])
+    model_input[clm["amount"]] = model_input[clm["amount"]].astype(float)
+
+    classifier = load(SCRIPT_DIR / (cfg["categorizer file"] + ".joblib"))
+    probabilities = np.round(classifier.predict_proba(model_input) * 100)
+    max_indices = np.argmax(probabilities, axis=1)
+    transactions[clm["category"]] = classifier.classes_[max_indices]
+    transactions["confidence"] = probabilities[
+        np.arange(probabilities.shape[0]), max_indices
+    ].astype(int)
+    transactions.loc[
+        transactions["confidence"] < cfg["min confidence"],
+        clm["category"],
+    ] = cfg["category names"]["unknown"]
 
 def main():
 
@@ -320,19 +353,10 @@ def main():
     transactions_new[clm['balance']] = transactions_new[clm['balance']].round(2)
 
     # -----------------------------------------------------------------------------------
-    # load classifier pipeline
-
-    classifier = load(SCRIPT_DIR / (cfg['categorizer file'] + '.joblib'))
-
     # -----------------------------------------------------------------------------------
     # classify new transactions
 
-    prob = classifier.predict_proba(transactions_new)
-    prob = np.round(prob * 100)
-    maxindex = np.argmax(prob, axis=1)
-
-    transactions_new[clm['category']] = classifier.classes_[maxindex]
-    transactions_new['confidence']    = prob[np.arange(prob.shape[0]), maxindex]
+    categorize_transactions(transactions_new)
 
     print('finished categorizing new transactions')
 

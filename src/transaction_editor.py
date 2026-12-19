@@ -9,7 +9,6 @@ import pandas as pd
 import numpy as np
 
 import argparse
-import subprocess
 import sys
 from pathlib import Path
 
@@ -19,6 +18,7 @@ import re
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPT_DIR / "categorization"))
 
 
 def save_transactions_to_csv(transactions, clm, cfg):
@@ -290,11 +290,4 @@ def main(stdscr):
 
 
 if __name__ == "__main__":
-    if curses.wrapper(main):
-        prepare_script = SCRIPT_DIR / "prepare_dashboard_data.py"
-        config_path = SCRIPT_DIR / "config.ini"
-        subprocess.run(
-            [sys.executable, str(prepare_script), "--config", str(config_path)],
-            cwd=str(prepare_script.parent),
-            check=True,
-        )
+    curses.wrapper(main)

@@ -1,6 +1,5 @@
-"""Streamlit overview for the precomputed household finance datasets."""
+"""Streamlit overview for household finance datasets prepared in memory."""
 
-import json
 import re
 from pathlib import Path
 
@@ -9,13 +8,8 @@ import plotly.express as px
 import streamlit as st
 import yaml
 
-import functions
-
-
 HOUSEHOLD_DIR = Path(__file__).resolve().parent
-DATA_DIR = HOUSEHOLD_DIR / "data" / "dashboard"
 CONFIG_PATH = HOUSEHOLD_DIR / "config.ini"
-MANIFEST_PATH = DATA_DIR / "manifest.json"
 MONTH_COLUMN = re.compile(r"\d{4}-\d{2}\Z")
 
 def load_config():
@@ -23,17 +17,115 @@ def load_config():
         return yaml.safe_load(config_file)
 
 
+@st.cache_data
+def prepare_dashboard_datasets(transactions_fingerprint, config_fingerprint):
+    del transactions_fingerprint, config_fingerprint
+    cfg = load_config()
+    clm = cfg["column names database"] | cfg["category names"] | cfg["names result table"]
+    months_to_include = cfg.get("analysis months", 12)
+    if (
+        isinstance(months_to_include, bool)
+        or not isinstance(months_to_include, int)
+        or months_to_include <= 0
+    ):
+        raise ValueError("'analysis months' must be a positive integer in config.ini")
+
+    transactions_path = HOUSEHOLD_DIR / (cfg["CSV filenames"]["database"] + ".csv")
+    transactions = pd.read_csv(
+        transactions_path,
+        encoding="ISO-8859-1",
+        parse_dates=[clm["date"]],
+        date_format=cfg["date format"],
+    )
+    if transactions.empty or transactions[clm["date"]].notna().sum() == 0:
+        raise ValueError(f"No valid transactions found in {transactions_path}")
+
+    latest_month = transactions[clm["date"]].max().to_period("M")
+    start_date = (latest_month - (months_to_include - 1)).start_time
+    transactions = transactions[transactions[clm["date"]] >= start_date].copy()
+
+    sum_cat_month = (
+        transactions
+        .groupby([clm["category"], pd.Grouper(key=clm["date"], freq="ME")])[clm["amount"]]
+        .sum()
+        .unstack(level=0, fill_value=0)
+        .T
+    )
+    sum_cat_month.columns = sum_cat_month.columns.strftime("%Y-%m")
+    sum_cat_month[[clm["category"], clm["cat_fine"]]] = (
+        sum_cat_month.index.to_series().str.split("/", expand=True).fillna("")
+    )
+    sum_cat_month = sum_cat_month.set_index([clm["category"], clm["cat_fine"]])
+
+    sunburst = sum_cat_month.mean(axis=1)
+    sunburst.name = clm["sum"]
+    sunburst = sunburst[sunburst < 0].abs().reset_index()
+
+    income_array = sum_cat_month.xs(clm["income"], level=0).sum()
+    savings_array = sum_cat_month.xs(clm["savings"], level=0).sum()
+    balance_array = sum_cat_month.sum()
+
+    sum_cat_month.loc[(clm["income_rs"], ""), :] = income_array
+    sum_cat_month.loc[(clm["savings_rs"], ""), :] = savings_array
+    sum_cat_month.loc[(clm["expenses"], ""), :] = (
+        balance_array - income_array - savings_array
+    )
+    sum_cat_month.loc[(clm["sum"], ""), :] = balance_array
+    sum_cat_month[clm["sum"]] = sum_cat_month.sum(axis=1)
+    sum_cat_month[clm["mean_month"]] = (
+        sum_cat_month.iloc[:, :-1].sum(axis=1)
+        / len([column for column in sum_cat_month.columns if MONTH_COLUMN.fullmatch(str(column))])
+    ).round(2)
+
+    month_columns = [
+        column for column in sum_cat_month.columns
+        if isinstance(column, str) and MONTH_COLUMN.fullmatch(column)
+    ]
+    if not month_columns or month_columns != sorted(month_columns):
+        raise ValueError("Monthly columns are missing or out of order")
+
+    category_data = sum_cat_month.reset_index().rename(
+        columns={
+            clm["category"]: "category",
+            clm["cat_fine"]: "subcategory",
+            clm["sum"]: "total",
+            clm["mean_month"]: "monthly_average",
+        }
+    )
+    category_data = category_data[
+        ["category", "subcategory", *month_columns, "total", "monthly_average"]
+    ]
+
+    sunburst_data = sunburst.rename(
+        columns={
+            clm["category"]: "category",
+            clm["cat_fine"]: "subcategory",
+            clm["sum"]: "value",
+        }
+    )[["category", "subcategory", "value"]]
+
+    source_category = transactions[clm["category"]].fillna("").astype(str)
+    category_parts = source_category.str.partition("/")
+    transaction_data = pd.DataFrame(
+        {
+            "source_row": transactions.index.to_numpy(),
+            "date": transactions[clm["date"]].to_numpy(),
+            "description": transactions[clm["text"]].to_numpy(),
+            "amount": transactions[clm["amount"]].to_numpy(),
+            "category": source_category.to_numpy(),
+            "top_category": category_parts[0].to_numpy(),
+            "subcategory": category_parts[2].to_numpy(),
+        }
+    )
+
+    return category_data, sunburst_data, transaction_data, month_columns, clm
+
+
 TEXT = {
     "English": {
         "page_title": "Budget overview",
-        "missing_manifest": "Dashboard data has no freshness manifest.",
-        "prepare_data": "Run `python prepare_dashboard_data.py` from the dashboard folder.",
-        "invalid_manifest": "Dashboard freshness manifest is invalid",
-        "missing_manifest_metadata": "Dashboard freshness manifest is missing required metadata.",
-        "stale": "Dashboard data is stale because config.ini or the source transaction CSV changed.",
-        "missing_data": "Missing precomputed data",
-        "prepare_first": "Run `python prepare_dashboard_data.py` from the dashboard folder first.",
-        "unexpected_schema": "Dashboard data has an unexpected schema. Regenerate the Parquet files.",
+        "data_error": "Dashboard data could not be prepared",
+        "unexpected_schema": "Dashboard data has an unexpected schema.",
         "missing_summary_row": "Expected one summary row for",
         "title": "Budget overview",
         "period": "Period",
@@ -65,14 +157,8 @@ TEXT = {
     },
     "German": {
         "page_title": "Haushaltsbuch",
-        "missing_manifest": "Für die Dashboard-Daten fehlt das Aktualitätsmanifest.",
-        "prepare_data": "Führe `python prepare_dashboard_data.py` im Dashboard-Ordner aus.",
-        "invalid_manifest": "Das Aktualitätsmanifest des Dashboards ist ungültig",
-        "missing_manifest_metadata": "Im Aktualitätsmanifest des Dashboards fehlen erforderliche Metadaten.",
-        "stale": "Die Dashboard-Daten sind veraltet, weil sich config.ini oder die Transaktions-CSV geändert hat.",
-        "missing_data": "Vorberechnete Daten fehlen",
-        "prepare_first": "Führe zuerst `python prepare_dashboard_data.py` im Dashboard-Ordner aus.",
-        "unexpected_schema": "Das Dashboard-Datum hat ein unerwartetes Schema. Erzeuge die Parquet-Dateien erneut.",
+        "data_error": "Dashboard-Daten konnten nicht vorbereitet werden",
+        "unexpected_schema": "Das Dashboard-Datum hat ein unerwartetes Schema.",
         "missing_summary_row": "Erwartet wird genau eine Zusammenfassungszeile für",
         "title": "Haushaltsbuch - Übersicht",
         "period": "Auswertung",
@@ -112,41 +198,6 @@ if language not in TEXT:
     st.stop()
 t = TEXT[language]
 st.set_page_config(page_title=t["page_title"], layout="wide")
-
-
-def check_freshness():
-    if not MANIFEST_PATH.is_file():
-        st.error(
-            f"{t['missing_manifest']} {t['prepare_data']}"
-        )
-        st.stop()
-
-    try:
-        with MANIFEST_PATH.open("r", encoding="utf-8") as file:
-            manifest = json.load(file)
-    except json.JSONDecodeError as error:
-        st.error(f"{t['invalid_manifest']}: {error}")
-        st.stop()
-    if not isinstance(manifest, dict) or not manifest.get("generated_at"):
-        st.error(t["missing_manifest_metadata"])
-        st.stop()
-
-    current_fingerprint = functions.get_dashboard_input_fingerprint(CONFIG_PATH)
-    if any(manifest.get(key) != value for key, value in current_fingerprint.items()):
-        st.error(
-            f"{t['stale']} {t['prepare_data']}"
-        )
-        st.stop()
-
-
-def load_dataset(name):
-    path = DATA_DIR / f"{name}.parquet"
-    if not path.is_file():
-        st.error(
-            f"{t['missing_data']}: {path.name}. {t['prepare_first']}"
-        )
-        st.stop()
-    return pd.read_parquet(path)
 
 
 def filter_dashboard_transactions(
@@ -194,7 +245,7 @@ def summary_row(dataframe, label, label_name):
         & dataframe["subcategory"].fillna("").eq("")
     ]
     if len(matches) != 1:
-        st.error(f"{t['missing_summary_row']} '{label_name}' sum_cat_month.parquet.")
+        st.error(f"{t['missing_summary_row']} '{label_name}'.")
         st.stop()
     return matches.iloc[0]
 
@@ -367,10 +418,26 @@ def monthly_sum_chart_data(summary, month_columns, sum_label, category_label, am
     )
 
 
-check_freshness()
-category_data = load_dataset("sum_cat_month")
-sunburst_data = load_dataset("sunburst")
-transactions_data = load_dataset("transactions")
+try:
+    transactions_path = HOUSEHOLD_DIR / (load_config()["CSV filenames"]["database"] + ".csv")
+    transactions_fingerprint = (
+        transactions_path.stat().st_mtime_ns,
+        transactions_path.stat().st_size,
+    )
+    config_fingerprint = (
+        CONFIG_PATH.stat().st_mtime_ns,
+        CONFIG_PATH.stat().st_size,
+    )
+    (
+        category_data,
+        sunburst_data,
+        transactions_data,
+        month_columns,
+        clm,
+    ) = prepare_dashboard_datasets(transactions_fingerprint, config_fingerprint)
+except (OSError, KeyError, ValueError, pd.errors.ParserError) as error:
+    st.error(f"{t['data_error']}: {error}")
+    st.stop()
 
 required_category_columns = {
     "category",
@@ -387,10 +454,6 @@ required_transaction_columns = {
     "top_category",
     "subcategory",
 }
-month_columns = [
-    column for column in category_data.columns
-    if isinstance(column, str) and MONTH_COLUMN.fullmatch(column)
-]
 if (
     not required_category_columns.issubset(category_data.columns)
     or not month_columns
@@ -419,7 +482,6 @@ st.session_state.setdefault(
 )
 
 names = config["names result table"]
-clm = config["column names database"]
 income = summary_row(category_data, names["income_rs"], config["category names"]["income"])
 expenses = summary_row(category_data, names["expenses"], names["expenses"])
 savings = summary_row(category_data, names["savings_rs"], config["category names"]["savings"])

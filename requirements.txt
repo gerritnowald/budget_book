@@ -1,6 +1,5 @@
 pandas
 pyyaml
-pyarrow
 
 # dashboard.py
 plotly

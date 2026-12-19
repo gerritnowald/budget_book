@@ -2,4 +2,3 @@ __pycache__/
 build/
 *.spec
 *.exe
-src/data/dashboard/

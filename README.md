@@ -31,7 +31,6 @@ This is not a professional and easy to use budget planer and requires some progr
   * [managing banking transactions](#managing-banking-transactions)
     + [import & categorization](#import---categorization)
     + [console user interface](#console-user-interface)
-    + [generate dashboard data](#generate-dashboard-data)
   * [backup](#backup)
 - [dependencies](#dependencies)
 - [contributions](#contributions)
@@ -54,7 +53,7 @@ The minimal required columns are
 - description
 
 As an example for transactions, see
-https://github.com/gerritnowald/budget_book/blob/main/src/data/transactions.csv
+https://github.com/gerritnowald/budget_book/blob/main/src/transactions.csv
 (only placeholder for description text)
 
 ## account balance
@@ -131,14 +130,6 @@ It can also be used to split transactions, e.g. for cash withdrawal at the super
 The console user interface is automatically run after `transaction_importer`.  
 The pre-selected line highlights the last previously appended transaction.
 
-### generate dashboard data
-
-The dashboard reads precomputed Parquet files in `src/data/dashboard`, which are generated using 
-```
-python prepare_dashboard_data.py
-```
-Saving transactions in `transaction_editor.py` also regenerates the dashboard data.
-
 ## backup
 
 Git can be used as backup.  
@@ -155,7 +146,6 @@ If an online repo is used, it is **strongly** recommended to make it private and
 - sklearn (for ML categorization)
 - curses (for console user interface)
 - pypdf (for PDF bank statements)
-- PyArrow (for precomputed dashboard data)
 - rapidfuzz (for text normalization)
 
 On Windows, use `install_dependencies.bat` to install the required packages.
